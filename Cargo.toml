@@ -1,0 +1,43 @@
+[package]
+name = "wiretap-laravel"
+version = "0.1.1"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+description = "Sends a Laravel Rust app's requests, queries, jobs, commands, logs and errors to Wiretap"
+repository = "https://github.com/axvilab/wiretap-laravel-rs"
+homepage = "https://axvi.dev/projects/wiretap"
+readme = "README.md"
+keywords = ["laravel", "wiretap", "debugging", "tracing", "profiling"]
+categories = ["development-tools::debugging", "development-tools::profiling"]
+
+[features]
+## Enables Laravel's SQLite driver. Applications usually enable their driver on `laravel-rust`
+## themselves, so these features only matter when nothing else selects a driver.
+sqlite = ["laravel-rust/database-sqlite"]
+## Enables Laravel's PostgreSQL driver.
+postgres = ["laravel-rust/database-postgres"]
+## Enables Laravel's MySQL and MariaDB driver.
+mysql = ["laravel-rust/database-mysql"]
+
+[dependencies]
+# Gzips the payloads, as the PHP package does
+flate2 = "1"
+# Trace and span ids
+fastrand = "2"
+laravel-rust = { version = "0.4", default-features = false, features = ["database"] }
+# The HTTP client Laravel Rust itself uses, with the TLS provider the framework installs
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Runs the sender's own small runtime on its thread
+tokio = { version = "1", features = ["rt", "time"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["registry", "std"] }
+
+[dev-dependencies]
+laravel-rust = { version = "0.4", default-features = false, features = ["database", "database-sqlite"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util"] }
+
+[package.metadata.docs.rs]
+features = ["sqlite"]
