@@ -2,8 +2,9 @@
 
 Wiretap's server has [its own](https://github.com/axvilab/wiretap/blob/master/CHANGELOG.md).
 
-## 0.1.1 - 2026-12-22
+## 0.2.0 - 2026-12-22
 
+- Laravel Rust 0.5 is required.
 - The crate has its own repository, `axvilab/wiretap-laravel-rs`. Nothing changes in how it works.
 
 ## 0.1.0 - 2026-12-22

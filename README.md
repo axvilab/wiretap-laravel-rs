@@ -6,7 +6,7 @@ their queries, jobs, commands, logs and errors.
 
 ## Installation
 
-You need Laravel Rust 0.4 and a
+You need Laravel Rust 0.5 and a
 [running Wiretap server](https://github.com/axvilab/wiretap/blob/master/docs/start/installation.md).
 
 ```bash
@@ -125,7 +125,7 @@ stops, it waits up to two seconds for what is left, so a command or a worker run
 
 ## Not collected
 
-Laravel Rust 0.4 has no hook for these, so they are left out:
+Laravel Rust 0.5 has no hook for these, so they are left out:
 
 - **Query values.** Listeners see only the type of each value, unless the query bound it with
   `bind_visible`; those values are sent. The server then tells an N+1 loop by repetition.
