@@ -28,9 +28,9 @@ const MARKS: [&str; 14] = [
 /// The places where a database repeats a value: what is before it, and what is after it, the
 /// first that is there. An empty end is the end of the text. The value may hold quotes itself, so
 /// each reaches as far as it can.
-const VALUES: [(&str, &[&str]); 8] = [
+const VALUES: [(&str, &[&str]); 10] = [
     // MySQL
-    ("Duplicate entry '", &["' for key "]),
+    ("Duplicate entry '", &["' for key ", ""]),
     (" value: '", &["' for column ", "' for function ", "'"]),
     (" string '", &["' from "]),
     (" out of range in '", &["'"]),
@@ -38,6 +38,9 @@ const VALUES: [(&str, &[&str]); 8] = [
     // PostgreSQL and SQLite
     (": \"", &["\""]),
     ("value \"", &["\" is out of range", "\" for "]),
+    // The same in a text written with `{:?}`, as a dump is.
+    (": \\\"", &["\\\""]),
+    ("value \\\"", &["\\\" is out of range", "\\\" for "]),
     ("Failing row contains (", &[")"]),
 ];
 
@@ -100,6 +103,7 @@ pub(crate) fn clean_text(text: &mut String, messages: &[Message]) {
             *text = text.replace(&message.text, &message.clean);
         }
     }
+    bound_values(text);
     if !MARKS.iter().any(|mark| text.contains(mark)) {
         return;
     }
@@ -109,10 +113,31 @@ pub(crate) fn clean_text(text: &mut String, messages: &[Message]) {
         .split("\n\nCaused by:")
         .map(|part| {
             let sql = part.rfind(" (Connection: ").unwrap_or(part.len());
-            without_values(&part[..sql]) + &part[sql..]
+            // `{:#}` tells the causes after the SQL.
+            without_values(&part[..sql]) + &without_values(&part[sql..])
         })
         .collect();
     *text = parts.join("\n\nCaused by:");
+}
+
+/// Masks the values bound with `bind_visible`, which a query shows when written with `{:?}`:
+/// `Binding { type_name: "&str", value: Some("\"ann@example.com\"") }`.
+fn bound_values(text: &mut String) {
+    const OPEN: &str = ", value: Some(\"";
+    let mut from = 0;
+    while let Some(binding) = text[from..].find("Binding { type_name: \"").map(|at| from + at)
+        && let Some(start) = text[binding..].find(OPEN).map(|at| binding + at + OPEN.len())
+    {
+        let mut escaped = false;
+        let end = text[start..].find(|c| {
+            let ends = c == '"' && !escaped;
+            escaped = c == '\\' && !escaped;
+            ends
+        });
+        let end = end.map_or(text.len(), |at| start + at);
+        text.replace_range(start..end, MASK);
+        from = start + MASK.len();
+    }
 }
 
 fn without_values(message: &str) -> String {
@@ -176,6 +201,10 @@ mod tests {
                 "Duplicate entry '***' for key 'users.email' (Connection: mysql, Driver: MySQL, SQL: INSERT INTO users (email) VALUES (?))",
             ),
             (
+                "Duplicate entry 'a@x.test' for key 'users.email' (Connection: mysql, Driver: MySQL, SQL: SELECT ?): Duplicate entry 'a@x.test' for key 'users.email'",
+                "Duplicate entry '***' for key 'users.email' (Connection: mysql, Driver: MySQL, SQL: SELECT ?): Duplicate entry '***' for key 'users.email'",
+            ),
+            (
                 "Incorrect integer value: 'a 'b' c' for column 'age' at row 1",
                 "Incorrect integer value: '***' for column 'age' at row 1",
             ),
@@ -211,6 +240,10 @@ mod tests {
                 "invalid value \"a@x.\" for \"YYYY\" (Connection: pg, Driver: PostgreSQL, SQL: SELECT 1)",
                 "invalid value \"***\" for \"YYYY\" (Connection: pg, Driver: PostgreSQL, SQL: SELECT 1)",
             ),
+            (
+                r#""invalid input syntax for type integer: \"a@x.test\" (Connection: pg, Driver: PostgreSQL, SQL: SELECT 1)""#,
+                r#""invalid input syntax for type integer: \"***\" (Connection: pg, Driver: PostgreSQL, SQL: SELECT 1)""#,
+            ),
             ("syntax error at or near \"FORM\"", "syntax error at or near \"FORM\""),
             (
                 "syntax error at or near \"'a@x.test'\"",
@@ -241,6 +274,16 @@ mod tests {
             clean_text(&mut cleaned, &[]);
             assert_eq!(cleaned, expected);
         }
+    }
+
+    #[test]
+    fn a_query_written_whole_shows_no_value() {
+        let mut text = r#"[Binding { type_name: "i32", value: None }, Binding { type_name: "&str", value: Some("\"a\\\"b@x.test\"") }, Binding { type_name: "i64", value: Some("7") }], read: false"#.to_owned();
+
+        clean_text(&mut text, &[]);
+
+        assert!(!text.contains("x.test") && !text.contains('7'), "{text}");
+        assert!(text.ends_with(r#"value: Some("***") }], read: false"#), "{text}");
     }
 
     #[test]

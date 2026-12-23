@@ -12,6 +12,7 @@ Wiretap's server has [its own](https://github.com/axvilab/wiretap/blob/master/CH
 - Values bound with `bind_visible` obey `WIRETAP_MASK_FIELDS`, by the rules of the PHP package: a value is masked when the SQL compares it with
   a secret column or writes it there (`lower(email) = $1`, `email::text ILIKE $1`, `data->>'email' = $1`), and so are the secret fields of
   a JSON value and the same text elsewhere in the query. Before, they were sent as they are.
+- A failed query written with `{:?}`, such as a `QueryError` in a log line, is sent without the values bound with `bind_visible`.
 
 If your users' data is private, look over what your Wiretap server already keeps: older traces may hold these values.
 
