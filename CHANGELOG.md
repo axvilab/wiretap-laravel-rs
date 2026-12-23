@@ -2,6 +2,19 @@
 
 Wiretap's server has [its own](https://github.com/axvilab/wiretap/blob/master/CHANGELOG.md).
 
+## Unreleased
+
+### Security
+- The text of a database error is sent without the values the database repeats in it, such as `Duplicate entry '...' for key 'users.email'` or
+  `invalid input syntax for type integer: "..."`: in exceptions, failed jobs, scheduled tasks and log lines, wrapped errors included.
+  Before, they were sent. The names of tables, columns and constraints and the SQL with its placeholders stay. The message
+  of a trigger or a procedure of your own becomes `***` once the error is reported; a log line that is all there is of it keeps its words.
+- Values bound with `bind_visible` obey `WIRETAP_MASK_FIELDS`, by the rules of the PHP package: a value is masked when the SQL compares it with
+  a secret column or writes it there (`lower(email) = $1`, `email::text ILIKE $1`, `data->>'email' = $1`), and so are the secret fields of
+  a JSON value and the same text elsewhere in the query. Before, they were sent as they are.
+
+If your users' data is private, look over what your Wiretap server already keeps: older traces may hold these values.
+
 ## 0.2.0 - 2026-12-22
 
 - Laravel Rust 0.5 is required.

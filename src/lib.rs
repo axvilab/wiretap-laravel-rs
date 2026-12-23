@@ -14,11 +14,13 @@
 //! without printing it.
 
 mod config;
+mod database;
 mod frame;
 mod hooks;
 mod layer;
 mod redact;
 mod sender;
+mod sql;
 
 use std::sync::Arc;
 use std::time::Duration;

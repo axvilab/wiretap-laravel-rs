@@ -12,6 +12,7 @@ use laravel::schedule::events::ScheduledTaskFinished;
 use laravel::validation::InvalidInput;
 use serde_json::{Map, Value, json};
 
+use crate::database;
 use crate::frame::{Recorded, SpanKind};
 use crate::layer;
 
@@ -85,13 +86,12 @@ pub(crate) fn record_query(query: &QueryInfo) {
 
     // Values are known only for those bound with `bind_visible`. Without all of them the server
     // tells an N+1 loop by repetition alone, so a partial list would make it see duplicates.
-    let values: Option<Vec<Value>> = query
-        .bindings
-        .iter()
-        .map(|binding| binding.value.clone().map(Value::String))
-        .collect();
+    let values: Option<Vec<String>> = query.bindings.iter().map(|binding| binding.value.clone()).collect();
     match values {
-        Some(values) if !values.is_empty() => recorded.attributes.insert("bindings".into(), values.into()),
+        Some(values) if !values.is_empty() => recorded.attributes.insert(
+            "bindings".into(),
+            frame.shared.redactor.bindings(&query.sql, values).into(),
+        ),
         _ if !query.bindings.is_empty() => recorded.attributes.insert(
             "binding_types".into(),
             query
@@ -144,6 +144,7 @@ pub(crate) fn record_error(error: &laravel::Error) {
         .map(|location| format!("{}:{}", location.file(), location.line()));
 
     frame.with(|frame| {
+        frame.database_errors.extend(database::messages(error));
         frame.error.get_or_insert_with(|| format!("{class}: {message}"));
     });
     frame.record(recorded);
@@ -177,6 +178,7 @@ pub(crate) async fn job_processed(event: Event<JobProcessed>) {
             .attributes
             .insert("job_status".into(), outcome(event.outcome).into());
         if let Some(error) = &event.error {
+            frame.database_errors.extend(database::messages(error));
             frame.error.get_or_insert_with(|| error.to_string());
         }
     });
@@ -204,6 +206,7 @@ pub(crate) async fn task_finished(event: Event<ScheduledTaskFinished>) {
             .attributes
             .insert("expression".into(), result.task.expression.clone().into());
         if let Some(error) = &result.error {
+            frame.database_errors.extend(database::messages(error));
             frame.error.get_or_insert_with(|| error.to_string());
         }
     });

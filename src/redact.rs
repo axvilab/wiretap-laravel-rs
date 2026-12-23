@@ -1,8 +1,11 @@
 //! Hides secrets before anything leaves the app, as the PHP package's `Redactor` does.
 
+use std::collections::BTreeMap;
+
 use serde_json::Value;
 
 use crate::config::matches;
+use crate::sql::secret_values;
 
 /// What a secret value becomes.
 pub(crate) const MASK: &str = "***";
@@ -44,6 +47,66 @@ impl Redactor {
         }
     }
 
+    /// The values bound with `bind_visible`, written as `{:?}` writes them. A value is masked when
+    /// the SQL compares it with a secret column or writes it there, and so are the secret keys of a
+    /// JSON value and the same text elsewhere in the statement.
+    pub(crate) fn bindings(&self, sql: &str, bindings: Vec<String>) -> Vec<Value> {
+        let secret = if self.mentioned(sql) {
+            secret_values(sql, self)
+        } else {
+            BTreeMap::new()
+        };
+        // A statement that wasn't read right: which value is whose can't be told.
+        let misread = self.mentioned(sql) && secret.len() != bindings.len();
+        let is_secret = |position: usize| misread || secret.get(&position) == Some(&true);
+        // A search over a name and an email gives both the same text: it is secret in both places.
+        let values: Vec<String> = bindings
+            .iter()
+            .enumerate()
+            .filter(|(position, value)| is_secret(*position) && value.contains('"') && plain(value) != "\"\"")
+            .map(|(_, value)| plain(value).to_owned())
+            .collect();
+
+        bindings
+            .into_iter()
+            .enumerate()
+            .map(|(position, value)| {
+                if is_secret(position) || values.iter().any(|secret| secret == plain(&value)) {
+                    MASK.into()
+                } else {
+                    self.debugged(value).into()
+                }
+            })
+            .collect()
+    }
+
+    /// A value as `{:?}` writes it, with the secret keys of its JSON masked. A struct with a
+    /// secret field is masked whole.
+    fn debugged(&self, value: String) -> String {
+        if !self.mentioned(&value) {
+            return value;
+        }
+        let Ok(text) = serde_json::from_str::<String>(plain(&value)) else {
+            return MASK.to_owned();
+        };
+        match serde_json::from_str(&text) {
+            Ok(mut json @ (Value::Object(_) | Value::Array(_))) => {
+                self.redact(&mut json);
+                format!("{:?}", json.to_string())
+            }
+            _ => value,
+        }
+    }
+
+    /// Whether the text may hold a secret name: the longest plain part of any pattern.
+    fn mentioned(&self, text: &str) -> bool {
+        let text = normalize(text);
+        self.patterns.iter().any(|pattern| {
+            let part = pattern.split('*').max_by_key(|part| part.len());
+            part.is_some_and(|part| text.contains(part))
+        })
+    }
+
     /// A query string, such as `page=2&token=abc`, with the values of secret keys masked.
     pub(crate) fn query(&self, query: &str) -> String {
         query
@@ -55,6 +118,14 @@ impl Redactor {
             .collect::<Vec<_>>()
             .join("&")
     }
+}
+
+/// `"ann"` of `Some("ann")`.
+fn plain(value: &str) -> &str {
+    value
+        .strip_prefix("Some(")
+        .and_then(|value| value.strip_suffix(')'))
+        .unwrap_or(value)
 }
 
 fn normalize(key: &str) -> String {
@@ -124,6 +195,45 @@ mod tests {
     #[test]
     fn query_values_of_secret_keys_are_masked() {
         assert_eq!(redactor().query("page=2&api_token=abc&q"), "page=2&api_token=***&q");
+    }
+
+    #[test]
+    fn values_of_secret_columns_are_masked() {
+        let redactor = Redactor::new(&["*email*".into()]);
+        let bindings = |sql: &str, values: &[&str]| {
+            let shown = values.iter().map(|value| (*value).to_owned()).collect();
+            json!(redactor.bindings(sql, shown))
+        };
+
+        assert_eq!(
+            bindings(
+                "select * from users where email = $1 and name = $2",
+                &[r#""a@x.test""#, r#""Ann""#]
+            ),
+            json!(["***", r#""Ann""#])
+        );
+        assert_eq!(
+            bindings(
+                "select * from users where name ilike ? or email ilike ? or id = ?",
+                &[r#"Some("%ann%")"#, r#""%ann%""#, "7"]
+            ),
+            json!(["***", "***", "7"])
+        );
+        assert_eq!(
+            bindings(
+                "update users set data = ?, note = ?, extra = ?",
+                &[
+                    r#""{\"city\":\"Lviv\",\"email\":\"a@x.test\"}""#,
+                    r#""by email""#,
+                    r#"Contact { email: "a@x.test" }"#
+                ]
+            ),
+            json!([r#""{\"city\":\"Lviv\",\"email\":\"***\"}""#, r#""by email""#, "***"])
+        );
+        assert_eq!(
+            bindings("select 'it\\'s' where email = ? and id = ?", &[r#""a@x.test""#, "7"]),
+            json!(["***", "***"])
+        );
     }
 
     #[test]

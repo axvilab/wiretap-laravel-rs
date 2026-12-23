@@ -88,7 +88,13 @@ them in `with_config`:
 Values of secret keys become `***` before anything leaves the app: `*password*`, `*token*`,
 `*secret*`, `*api_key*`, `*apikey*`, `authorization`, `proxy-authorization`, `cookie`,
 `set-cookie`, `*credit_card*`, `*card_number*`, `cvv`, `cvc`, in headers, query strings and log
-fields. Case and `-`/`_` don't matter, so `*api_key*` covers `X-Api-Key`.
+fields. Case and `-`/`_` don't matter, so `*api_key*` covers `X-Api-Key`. A value bound with
+`bind_visible` is masked when the SQL compares it with a column of such a name or writes it there.
+
+The text of a database error is sent without the values the database repeats in it: `Duplicate entry
+'ann@example.com' for key 'users.email'` becomes `Duplicate entry '***' for key 'users.email'`. The
+names of tables, columns and constraints stay, and so does the SQL: a value written into it instead
+of bound is sent.
 
 ## What is collected
 
@@ -128,7 +134,7 @@ stops, it waits up to two seconds for what is left, so a command or a worker run
 Laravel Rust 0.5 has no hook for these, so they are left out:
 
 - **Query values.** Listeners see only the type of each value, unless the query bound it with
-  `bind_visible`; those values are sent. The server then tells an N+1 loop by repetition.
+  `bind_visible`; those values are sent, except those of secret columns. The server then tells an N+1 loop by repetition.
 - **Mail content.** Spans don't carry addresses, subjects or bodies. To see whole mails, point the
   app's SMTP mailer at Wiretap's SMTP port (1025); they are stored there, without a link to the trace.
 - **Queued jobs as spans in the request.** There is no event when a job is pushed; the job's trace

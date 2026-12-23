@@ -7,6 +7,7 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use crate::config::{WiretapConfig, matches};
+use crate::database;
 use crate::redact::{Redactor, truncate, truncate_text};
 
 /// What a trace is, as the server names it.
@@ -157,6 +158,8 @@ pub(crate) struct Frame {
     /// What the adapter learned besides, such as a request's headers or a job's outcome.
     pub attributes: Map<String, Value>,
     pub error: Option<String>,
+    /// The messages of the database errors it saw, whose values are taken out of everything it sends.
+    pub database_errors: Vec<database::Message>,
     spans: Vec<Recorded>,
     dropped: BTreeMap<&'static str, u64>,
 }
@@ -179,6 +182,7 @@ impl Frame {
             fields,
             attributes: Map::new(),
             error: None,
+            database_errors: Vec::new(),
             spans: Vec::new(),
             dropped: BTreeMap::new(),
         }
@@ -284,6 +288,10 @@ impl Frame {
         }
         trace.attributes.insert("pid".into(), std::process::id().into());
         redactor.redact_map(&mut trace.attributes);
+        clean_map(&mut trace.attributes, &self.database_errors);
+        if let Some(error) = &mut trace.error {
+            database::clean_text(error, &self.database_errors);
+        }
         truncate_map(&mut trace.attributes, config.max_string_bytes);
         truncate_text(&mut trace.name, config.max_string_bytes);
 
@@ -291,6 +299,8 @@ impl Frame {
             .spans
             .into_iter()
             .map(|mut recorded| {
+                database::clean_text(&mut recorded.name, &self.database_errors);
+                clean_map(&mut recorded.attributes, &self.database_errors);
                 truncate_text(&mut recorded.name, config.max_string_bytes);
                 truncate_map(&mut recorded.attributes, config.max_string_bytes);
                 SpanOut {
@@ -324,6 +334,10 @@ impl Redactor {
             *map = redacted;
         }
     }
+}
+
+fn clean_map(map: &mut Map<String, Value>, errors: &[database::Message]) {
+    map.values_mut().for_each(|value| database::clean(value, errors));
 }
 
 fn truncate_map(map: &mut Map<String, Value>, max: usize) {
@@ -417,6 +431,28 @@ mod tests {
             Value::Object(map) => map,
             _ => unreachable!(),
         }
+    }
+
+    #[test]
+    fn a_database_error_is_sent_without_values() {
+        let text = "Duplicate entry 'a@x.test' for key 'users.email' (Connection: mysql, Driver: MySQL, SQL: SELECT ?)";
+        let mut frame = Frame::new(TraceKind::Job, Map::new(), None);
+        frame.error = Some(format!("DatabaseError: {text}"));
+        frame.record(
+            Recorded::now(SpanKind::Exception, "DatabaseError").attribute("message", text),
+            &config(),
+        );
+        frame.record(
+            Recorded::now(SpanKind::Log, format!("Import: {text}"))
+                .attribute("context", json!({"error": text, "causes": json!([text]).to_string()})),
+            &config(),
+        );
+
+        let finished = frame.finish(&config(), &redactor()).unwrap();
+
+        let sent = json!([finished.trace, finished.spans]).to_string();
+        assert!(!sent.contains("a@x.test"), "{sent}");
+        assert_eq!(sent.matches("Duplicate entry '***' for key 'users.email'").count(), 5);
     }
 
     #[test]
