@@ -279,7 +279,14 @@ impl Frame {
             }
         }
 
-        if !keeps(&trace.trace_id, config.sample) {
+        // What failed is sent whatever the share.
+        let failed = trace.error.is_some()
+            || self.spans.iter().any(|span| span.kind == SpanKind::Exception)
+            || match self.kind {
+                TraceKind::Request => trace.status.is_some_and(|status| status >= 500),
+                _ => trace.status.is_some_and(|status| status != 0),
+            };
+        if !failed && !keeps(&trace.trace_id, config.sample) {
             return None;
         }
 
@@ -502,6 +509,30 @@ mod tests {
         config.sample = 0.0;
         let frame = Frame::new(TraceKind::Job, fields(json!({"job": "SendMail"})), None);
         assert!(frame.finish(&config, &redactor()).is_none());
+    }
+
+    #[test]
+    fn what_failed_is_sent_whatever_the_sample() {
+        let mut config = config();
+        config.sample = 0.0;
+
+        let mut frame = Frame::new(TraceKind::Job, fields(json!({"job": "SendMail"})), None);
+        frame.error = Some("Boom".into());
+        assert!(frame.finish(&config, &redactor()).is_some());
+
+        let mut frame = Frame::new(TraceKind::Job, fields(json!({"job": "SendMail"})), None);
+        frame.record(Recorded::now(SpanKind::Exception, "Boom"), &config);
+        assert!(frame.finish(&config, &redactor()).is_some());
+
+        for (kind, status, sent) in [
+            (TraceKind::Request, json!({"http.response.status_code": 500}), true),
+            (TraceKind::Request, json!({"http.response.status_code": 404}), false),
+            (TraceKind::Command, json!({"process.exit.code": 1}), true),
+            (TraceKind::Command, json!({"process.exit.code": 0}), false),
+        ] {
+            let frame = Frame::new(kind, fields(status.clone()), None);
+            assert_eq!(frame.finish(&config, &redactor()).is_some(), sent, "{status}");
+        }
     }
 
     #[test]

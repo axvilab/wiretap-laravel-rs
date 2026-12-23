@@ -23,7 +23,8 @@ pub struct WiretapConfig {
     /// How long one send may take, in milliseconds (`WIRETAP_TIMEOUT_MS`).
     pub timeout_ms: u64,
     /// The share of traces sent, from `0` to `1` (`WIRETAP_SAMPLE`). The choice depends on the
-    /// trace id only, as the server's own sampling does, so a trace is kept or dropped whole.
+    /// trace id only, as the server's own sampling does, so a trace is kept or dropped whole. A
+    /// request, job or command that failed is always sent.
     pub sample: f64,
     /// At most this many spans per request, job or command (`WIRETAP_MAX_EVENTS`); past it they
     /// are only counted. Exceptions are always kept.

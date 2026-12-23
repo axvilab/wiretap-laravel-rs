@@ -66,7 +66,7 @@ with the file and line, and is returned as it was. Nothing is printed.
 | `WIRETAP_ENABLED` | `false` | nothing is recorded or sent unless true |
 | `WIRETAP_URL` | `http://localhost:9090/ingest` | Wiretap's ingest port |
 | `WIRETAP_INGEST_KEY` | | the server's ingest key, sent as `X-Wiretap-Key` |
-| `WIRETAP_SAMPLE` | `1` | the share of traces sent, chosen by trace id as the server does |
+| `WIRETAP_SAMPLE` | `1` | the share of traces sent, chosen by trace id as the server does; a request, job or command that failed is always sent |
 | `WIRETAP_MASK_FIELDS` | | more secret keys, comma-separated, on top of the defaults |
 | `WIRETAP_TIMEOUT_MS` | `2000` | how long one send may take |
 | `WIRETAP_MAX_EVENTS` | `2000` | spans kept per trace; more are counted in `dropped_events` |
