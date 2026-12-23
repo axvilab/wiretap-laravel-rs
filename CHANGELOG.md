@@ -2,7 +2,7 @@
 
 Wiretap's server has [its own](https://github.com/axvilab/wiretap/blob/master/CHANGELOG.md).
 
-## Unreleased
+## 0.2.1 - 2026-12-23
 
 ### Security
 - The text of a database error is sent without the values the database repeats in it, such as `Duplicate entry '...' for key 'users.email'` or

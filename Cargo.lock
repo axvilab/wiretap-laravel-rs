@@ -4250,7 +4250,7 @@ dependencies = [
 
 [[package]]
 name = "wiretap-laravel"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "fastrand",
  "flate2",
