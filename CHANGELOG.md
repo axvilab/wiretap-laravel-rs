@@ -2,6 +2,10 @@
 
 Wiretap's server has [its own](https://github.com/axvilab/wiretap/blob/master/CHANGELOG.md).
 
+## 0.3.0 - 2026-12-27
+
+- Laravel Rust 0.7 is required.
+
 ## 0.2.2 - 2026-12-23
 
 - With `WIRETAP_SAMPLE` below `1`, a request, job or command that failed is always sent. Before, the share applied to it too.
